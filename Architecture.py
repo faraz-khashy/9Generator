@@ -11,10 +11,10 @@ class Encoder(Model):
         self.bn2 = layers.BatchNormalization()
         self.bn3 = layers.BatchNormalization()
         self.relu = layers.ReLU()
-        self.dropout = layers.Dropout(rate=0.2)
+        self.dropout = layers.Dropout(rate=0.1)
         self.max_pool = layers.MaxPooling2D(pool_size=(2,2))
         self.flatten = layers.Flatten()
-        self.dense = layers.Dense(10)
+        self.dense = layers.Dense(128)
 
     def call(self, x):
         x = self.conv1(x)
@@ -42,16 +42,16 @@ class Encoder(Model):
 class Decoder(Model):
     def __init__(self):
         super().__init__()
-        self.ln1 = layers.Dense(128)
-        self.ln2 = layers.Dense(256)
-        self.ln3 = layers.Dense(28*28)
-        self.relu = layers.ReLU()  # Added ReLU for non-linearity
+        self.ln1 = layers.Dense(1000)
+        self.ln2 = layers.Dense(800)
+        self.ln3 = layers.Dense(784)
+        self.relu = layers.ReLU()
         self.sigmoid = layers.Activation('sigmoid')
         self.reshape = layers.Reshape((28,28,1))
 
     def call(self, x):
         x = self.ln1(x)
-        x = self.relu(x)  # Added activation
+        x = self.relu(x)
         x = self.ln2(x)
         x = self.relu(x)  # Added activation
         x = self.ln3(x)
@@ -62,34 +62,29 @@ class Decoder(Model):
 class PatternRecognizer(Model):
     def __init__(self):
         super().__init__()
-        self.e0 = Encoder()
-        self.e1 = Encoder()
-        self.e2 = Encoder()
-        self.e3 = Encoder()
-        self.e4 = Encoder()
-        self.e5 = Encoder()
-        self.e6 = Encoder()
-        self.e7 = Encoder()
-        self.e8 = Encoder()
-        self.d9 = Decoder()
+        self.encoder = Encoder()
+        self.decoder = Decoder()
+        self.mha = layers.MultiHeadAttention(
+            num_heads = 4,
+            key_dim = 32,
+            dropout = 0.1
+            )
+        self.flatten = layers.Flatten()
 
     def call(self,p0,p1,p2,p3,p4,p5,p6,p7,p8):
+        p0 = self.encoder(p0)
+        p1 = self.encoder(p1)
+        p2 = self.encoder(p2)
+        p3 = self.encoder(p3)
+        p4 = self.encoder(p4)
+        p5 = self.encoder(p5)
+        p6 = self.encoder(p6)
+        p7 = self.encoder(p7)
+        p8 = self.encoder(p8)
 
-        # Pass through encoders
-        p0 = self.e0(p0)
-        p1 = self.e1(p1)
-        p2 = self.e2(p2)
-        p3 = self.e3(p3)
-        p4 = self.e4(p4)
-        p5 = self.e5(p5)
-        p6 = self.e6(p6)
-        p7 = self.e7(p7)
-        p8 = self.e8(p8)
+        x = tf.stack([p0,p1,p2,p3,p4,p5,p6,p7,p8], axis=1)
+        attended_output = self.mha(x,x,x)
+        attended_output = self.flatten(attended_output)
 
-        # Concatenate along the batch dimension (axis=0)
-        x = tf.concat([p0,p1, p2, p3, p4, p5, p6, p7, p8], axis=-1)
-
-        # Pass through decoder
-        reconstructed = self.d9(x)
-
+        reconstructed = self.decoder(attended_output)
         return reconstructed
