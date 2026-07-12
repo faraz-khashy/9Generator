@@ -1,90 +1,49 @@
 import tensorflow as tf
-from tensorflow.keras import layers, Model
+from tensorflow.keras import layers,Model
+from tensorflow import keras
 
-class Encoder(Model):
+class Digit9Generator(Model):
     def __init__(self):
         super().__init__()
-        self.conv1 = layers.Conv2D(filters=32, kernel_size=(3,3), padding='same')
-        self.conv2 = layers.Conv2D(filters=64, kernel_size=(3,3), padding='same')
-        self.conv3 = layers.Conv2D(filters=128, kernel_size=(5,5), padding='same')
-        self.bn1 = layers.BatchNormalization()
-        self.bn2 = layers.BatchNormalization()
-        self.bn3 = layers.BatchNormalization()
-        self.relu = layers.ReLU()
-        self.dropout = layers.Dropout(rate=0.1)
-        self.max_pool = layers.MaxPooling2D(pool_size=(2,2))
-        self.flatten = layers.Flatten()
-        self.dense = layers.Dense(128)
 
-    def call(self, x):
-        x = self.conv1(x)
-        x = self.bn1(x)
-        x = self.relu(x)
-        x = self.dropout(x)
-        x = self.max_pool(x)
+        self.encoder = keras.Sequential([
+            layers.Conv2D(32,(3,3),activation='relu',padding='same'),
+            layers.MaxPooling2D((2,2)),
+            layers.Conv2D(64,(3,3),activation='relu',padding='same'),
+            layers.MaxPooling2D((2,2)),
+            layers.Conv2D(128,(3,3),activation='relu',padding='same'),
+            layers.GlobalAveragePooling2D()
+            ])
 
-        x = self.conv2(x)
-        x = self.bn2(x)
-        x = self.relu(x)
-        x = self.dropout(x)
-        x = self.max_pool(x)
-
-        x = self.conv3(x)
-        x = self.bn3(x)
-        x = self.relu(x)
-        x = self.dropout(x)
-        x = self.max_pool(x)
-
-        x = self.flatten(x)
-        x = self.dense(x)
-        return x
-
-class Decoder(Model):
-    def __init__(self):
-        super().__init__()
-        self.ln1 = layers.Dense(1000)
-        self.ln2 = layers.Dense(800)
-        self.ln3 = layers.Dense(784)
-        self.relu = layers.ReLU()
-        self.sigmoid = layers.Activation('sigmoid')
-        self.reshape = layers.Reshape((28,28,1))
-
-    def call(self, x):
-        x = self.ln1(x)
-        x = self.relu(x)
-        x = self.ln2(x)
-        x = self.relu(x)  # Added activation
-        x = self.ln3(x)
-        x = self.sigmoid(x)
-        x = self.reshape(x)
-        return x
-
-class PatternRecognizer(Model):
-    def __init__(self):
-        super().__init__()
-        self.encoder = Encoder()
-        self.decoder = Decoder()
-        self.mha = layers.MultiHeadAttention(
+        self.attention = layers.MultiHeadAttention(
             num_heads = 4,
             key_dim = 32,
             dropout = 0.1
             )
+
         self.flatten = layers.Flatten()
 
-    def call(self,p0,p1,p2,p3,p4,p5,p6,p7,p8):
-        p0 = self.encoder(p0)
-        p1 = self.encoder(p1)
-        p2 = self.encoder(p2)
-        p3 = self.encoder(p3)
-        p4 = self.encoder(p4)
-        p5 = self.encoder(p5)
-        p6 = self.encoder(p6)
-        p7 = self.encoder(p7)
-        p8 = self.encoder(p8)
+        self.decoder = keras.Sequential([
+            layers.Dense(800,activation='relu'),
+            layers.Dropout(0.1),
+            layers.Dense(512,activation='relu'),
+            layers.Dense(7*7*64,activation='relu'),
+            layers.Reshape((7,7,64)),
+            layers.Conv2DTranspose(64,(3,3),strides=2,activation='relu',padding='same'),
+            layers.Conv2DTranspose(32,(3,3),strides=2,activation='relu',padding='same'),
+            layers.Conv2D(1,(3,3),activation='sigmoid',padding='same')
+            ])
 
-        x = tf.stack([p0,p1,p2,p3,p4,p5,p6,p7,p8], axis=1)
-        attended_output = self.mha(x,x,x)
-        attended_output = self.flatten(attended_output)
+    def call(self,images,training=False):
 
-        reconstructed = self.decoder(attended_output)
-        return reconstructed
+        encoded_features = [
+            self.encoder(images[:,i],training=training)
+            for i in range(9)
+            ]
+
+        x = tf.stack(encoded_features,axis=1)
+        attended = self.attention(x,x,x,training=training)
+        flattened = self.flatten(attended)
+
+        output_image = self.decoder(flattened,training=training)
+        return output_image
